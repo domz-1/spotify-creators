@@ -1,0 +1,32 @@
+# Deps
+node_modules/
+bun.lockb
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local audio / covers (test artifacts)
+*.mp3
+*.m4a
+*.wav
+*.jpg
+*.jpeg
+*.png
+!assets/**

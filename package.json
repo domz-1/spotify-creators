@@ -1,0 +1,15 @@
+{
+  "name": "spotify-creators",
+  "version": "1.0.0",
+  "description": "Spotify for Creators TypeScript SDK & CLI for episode upload, cover update, status change and scheduling",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "cli": "bun run src/cli.ts",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.0.0"
+  }
+}
