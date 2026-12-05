@@ -26,7 +26,7 @@ function downloadAudio(url: string, outPath: string, quality: string): string {
       ? `--cookies "${cookiesPath}" `
       : "";
   execSync(
-    `yt-dlp ${cookiesArg}--js-runtimes bun -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
+    `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
     { stdio: "inherit" },
   );
   return outPath;
@@ -40,7 +40,7 @@ function getYoutubeOrUrlTitle(url: string): string {
         ? `--cookies "${cookiesPath}" `
         : "";
     return execSync(
-      `yt-dlp ${cookiesArg}--js-runtimes bun --no-warnings --get-title "${url}"`,
+      `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github --no-warnings --get-title "${url}"`,
       {
         encoding: "utf8",
       },
