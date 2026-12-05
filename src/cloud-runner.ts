@@ -357,31 +357,37 @@ async function run() {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       console.log(`\n=== [${i + 1}/${items.length}] ${it.url} ===`);
-      const audioPath = path.join(workDir, `batch_${i}.mp3`);
-      const meta =
-        !it.title || (!it.description && extractTimeline)
-          ? getVideoMetadata(it.url)
-          : null;
-      downloadAudio(it.url, audioPath, quality);
-      const title = it.title || meta?.title || "حلقة صوتية جديدة";
-      const desc =
-        it.description ||
-        (extractTimeline && meta?.description
-          ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
-          : defaultDesc || title);
-      const cover = await downloadCoverIfUrl(
-        it.coverUrl || defaultCoverUrl,
-        workDir,
-      );
-      await uploadEpisode(client, {
-        audioPath,
-        title,
-        description: desc,
-        coverPath: cover?.path,
-        coverMime: cover?.mime,
-        status: it.status || defaultStatus,
-        scheduleDate: it.scheduleDate || defaultSchedule,
-      });
+      try {
+        const audioPath = path.join(workDir, `batch_${i}.mp3`);
+        const meta =
+          !it.title || (!it.description && extractTimeline)
+            ? getVideoMetadata(it.url)
+            : null;
+        downloadAudio(it.url, audioPath, quality);
+        const title = it.title || meta?.title || "حلقة صوتية جديدة";
+        const desc =
+          it.description ||
+          (extractTimeline && meta?.description
+            ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
+            : defaultDesc || title);
+        const cover = await downloadCoverIfUrl(
+          it.coverUrl || defaultCoverUrl,
+          workDir,
+        );
+        await uploadEpisode(client, {
+          audioPath,
+          title,
+          description: desc,
+          coverPath: cover?.path,
+          coverMime: cover?.mime,
+          status: it.status || defaultStatus,
+          scheduleDate: it.scheduleDate || defaultSchedule,
+        });
+      } catch (err: any) {
+        console.error(
+          `⚠️ Skipping [${i + 1}/${items.length}] ${it.url}: ${err?.message || err}`,
+        );
+      }
     }
   } else if (mode === "playlist") {
     console.log(
