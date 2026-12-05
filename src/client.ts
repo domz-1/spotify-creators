@@ -216,20 +216,43 @@ export class SpotifyCreatorsClient {
       headers["Content-Type"] = contentType;
     }
 
-    const res = await fetch(presignedUrl, {
-      method: "PUT",
-      headers,
-      body: data,
-    });
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch(presignedUrl, {
+          method: "PUT",
+          headers,
+          body: data,
+        });
 
-    if (!res.ok) {
-      throw new Error(
-        `Failed S3 direct upload: ${res.status} ${res.statusText} - ${await res.text()}`,
-      );
+        if (!res.ok) {
+          const text = await res.text();
+          if (res.status >= 500 && attempt < maxAttempts) {
+            console.warn(
+              `S3 upload attempt ${attempt} got ${res.status}, retrying...`,
+            );
+            await new Promise((r) => setTimeout(r, attempt * 2000));
+            continue;
+          }
+          throw new Error(
+            `Failed S3 direct upload: ${res.status} ${res.statusText} - ${text}`,
+          );
+        }
+
+        const etag = res.headers.get("etag")?.replace(/"/g, "") || null;
+        return etag;
+      } catch (err) {
+        if (attempt < maxAttempts) {
+          console.warn(
+            `S3 upload attempt ${attempt} failed (${(err as Error).message}), retrying in ${attempt * 2}s...`,
+          );
+          await new Promise((r) => setTimeout(r, attempt * 2000));
+          continue;
+        }
+        throw err;
+      }
     }
-
-    const etag = res.headers.get("etag")?.replace(/"/g, "") || null;
-    return etag;
+    throw new Error("Failed S3 direct upload after retries");
   }
 
   /**

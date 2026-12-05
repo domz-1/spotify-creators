@@ -338,6 +338,25 @@ async function run() {
     console.log(
       `Running PLAYLIST mode for ${rawUrls} (range: ${startIndex || 1}..${endIndex || "end"})...`,
     );
+    const existingTitles = new Set<string>();
+    try {
+      for (let p = 1; p <= 4; p++) {
+        const pageRes = await client.listEpisodes(p, 50);
+        for (const ep of pageRes.items) {
+          if (ep.title) existingTitles.add(ep.title.trim());
+        }
+        if (p >= pageRes.totalPages) break;
+      }
+      console.log(
+        `Loaded ${existingTitles.size} existing titles for deduplication.`,
+      );
+    } catch (e) {
+      console.warn(
+        "Could not fetch existing titles for dedup:",
+        (e as Error).message,
+      );
+    }
+
     const entries = getPlaylistUrls(rawUrls, startIndex, endIndex);
     console.log(`Found ${entries.length} playlist items to process.`);
     const sharedCover =
@@ -347,14 +366,24 @@ async function run() {
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
+      if (existingTitles.has(entry.title.trim())) {
+        console.log(
+          `\n⏭️ [${i + 1}/${entries.length}] Skipping already uploaded: ${entry.title}`,
+        );
+        continue;
+      }
       console.log(
         `\n=== [${i + 1}/${entries.length}] #${entry.index}: ${entry.title} ===`,
       );
       const meta = getVideoMetadata(entry.url);
+      const title = meta.title || entry.title;
+      if (existingTitles.has(title.trim())) {
+        console.log(`⏭️ Skipping already uploaded: ${title}`);
+        continue;
+      }
       const audioPath = path.join(workDir, `pl_${entry.index}.mp3`);
       downloadAudio(entry.url, audioPath, quality);
 
-      const title = meta.title || entry.title;
       const desc = extractTimeline
         ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
         : defaultDesc || title;
