@@ -34,6 +34,21 @@ function getCookiesArg(): string {
 }
 
 function downloadAudio(url: string, outPath: string, quality: string): string {
+  const isDirectAudio =
+    /\.(mp3|m4a|ogg|opus|wav|aac|flac)(\?.*)?$/i.test(url) ||
+    url.includes("makhzan.nuqayah.org");
+  if (isDirectAudio) {
+    const rawPath = `${outPath}.raw`;
+    execSync(`curl -fsSL --retry 3 --max-time 600 -o "${rawPath}" "${url}"`, {
+      stdio: "inherit",
+    });
+    execSync(
+      `ffmpeg -y -i "${rawPath}" -vn -acodec libmp3lame -q:a ${quality} "${outPath}"`,
+      { stdio: "inherit" },
+    );
+    if (fs.existsSync(rawPath)) fs.unlinkSync(rawPath);
+    return outPath;
+  }
   const cookiesArg = getCookiesArg();
   execSync(
     `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
