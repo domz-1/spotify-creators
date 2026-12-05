@@ -183,18 +183,52 @@ async function downloadCoverIfUrl(
   workDir: string,
 ): Promise<{ path: string; mime: string } | null> {
   if (!coverUrl) return null;
-  const res = await fetch(coverUrl);
+
+  let targetUrl = coverUrl;
+  const ytThumbMatch = coverUrl.match(/i\.ytimg\.com\/vi(?:_webp)?\/([^/]+)\//);
+  if (ytThumbMatch) {
+    const maxresUrl = `https://i.ytimg.com/vi/${ytThumbMatch[1]}/maxresdefault.jpg`;
+    const check = await fetch(maxresUrl, { method: "HEAD" });
+    if (check.ok) targetUrl = maxresUrl;
+  }
+
+  const res = await fetch(targetUrl);
   if (!res.ok) {
-    console.warn(`Warning: Failed to download cover from ${coverUrl}`);
+    console.warn(`Warning: Failed to download cover from ${targetUrl}`);
     return null;
   }
   const contentType = res.headers.get("content-type") || "image/jpeg";
   const ext = contentType.includes("png") ? "png" : "jpg";
-  const dest = path.join(workDir, `cover_${Date.now()}.${ext}`);
+  const rawDest = path.join(workDir, `cover_raw_${Date.now()}.${ext}`);
+  const squareDest = path.join(workDir, `cover_sq_${Date.now()}.jpg`);
   const buf = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(dest, buf);
+  fs.writeFileSync(rawDest, buf);
+
+  // Convert non-square / letterboxed thumbnails into seamless 1280x1280 1:1 square
+  try {
+    const dims = execSync(
+      `ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "${rawDest}"`,
+      { encoding: "utf8" },
+    ).trim();
+    const [w, h] = dims.split("x").map(Number);
+    if (w && h && Math.abs(w - h) > 10) {
+      const is4x3Letterboxed = Math.abs(w / h - 4 / 3) < 0.08;
+      const cropFilter = is4x3Letterboxed ? "crop=iw:iw*9/16-4," : "";
+      execSync(
+        `ffmpeg -y -i "${rawDest}" -filter_complex "${cropFilter}split[bg][fg];[bg]scale=1280:1280,boxblur=40:5[bg2];[fg]scale=1280:-1[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2" "${squareDest}"`,
+        { stdio: "ignore" },
+      );
+      if (fs.existsSync(squareDest)) {
+        fs.unlinkSync(rawDest);
+        return { path: squareDest, mime: "image/jpeg" };
+      }
+    }
+  } catch {
+    // Fallback to raw image if ffprobe/ffmpeg fails
+  }
+
   return {
-    path: dest,
+    path: rawDest,
     mime: contentType.includes("png") ? "image/png" : "image/jpeg",
   };
 }
