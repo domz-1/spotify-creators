@@ -363,22 +363,34 @@ export class SpotifyCreatorsClient {
       ...options,
     };
 
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        ...this.authHeaders,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          ...this.authHeaders,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) {
-      throw new Error(
-        `Failed to update episode: ${res.status} ${await res.text()}`,
-      );
+      if (res.status === 429 && attempt < 4) {
+        const waitMs = attempt * 10000;
+        console.warn(
+          `Rate limited (429) on updateEpisode, waiting ${waitMs / 1000}s...`,
+        );
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(
+          `Failed to update episode: ${res.status} ${await res.text()}`,
+        );
+      }
+
+      return await res.json();
     }
-
-    return await res.json();
+    throw new Error("Failed to update episode after retries");
   }
 
   /**
