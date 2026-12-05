@@ -116,22 +116,34 @@ export class SpotifyCreatorsClient {
    */
   async createEpisodeDraft(hourOffset = -2): Promise<EpisodeDraftResponse> {
     const url = `${this.anchorApiBaseUrl}/v3/stations/${this.stationId}/episodes?isMumsCompatible=true&returnWebIds=true`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        ...this.authHeaders,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ hourOffset }),
-    });
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          ...this.authHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ hourOffset }),
+      });
 
-    if (!res.ok) {
+      if (res.ok) {
+        return (await res.json()) as EpisodeDraftResponse;
+      }
+
+      if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+        const delayMs = 5000 * attempt;
+        console.warn(
+          `[createEpisodeDraft] ${res.status} on attempt ${attempt}/5, retrying in ${delayMs}ms...`,
+        );
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+
       throw new Error(
         `Failed to create episode draft: ${res.status} ${res.statusText} - ${await res.text()}`,
       );
     }
-
-    return (await res.json()) as EpisodeDraftResponse;
+    throw new Error("Failed to create episode draft after 5 attempts");
   }
 
   /**
