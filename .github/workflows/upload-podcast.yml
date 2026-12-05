@@ -1,0 +1,104 @@
+name: Cloud Podcast Downloader & Spotify Uploader
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Mode: single (1+ separate episodes), merge (combine URLs with timeline chapters), batch (JSON array)"
+        required: true
+        default: "single"
+        type: choice
+        options:
+          - single
+          - merge
+          - batch
+      urls:
+        description: "URL(s) separated by comma/newline, or JSON array for batch mode"
+        required: true
+        type: string
+      title:
+        description: "Episode title (optional for batch/multi-url)"
+        required: false
+        default: ""
+        type: string
+      description:
+        description: "Episode description / hashtags (optional)"
+        required: false
+        default: ""
+        type: string
+      cover_url:
+        description: "Direct cover image URL (optional)"
+        required: false
+        default: ""
+        type: string
+      status:
+        description: "Publish status"
+        required: true
+        default: "draft"
+        type: choice
+        options:
+          - draft
+          - schedule
+          - publish
+      schedule_date:
+        description: "ISO UTC schedule date (e.g. 2026-12-10T12:00:00Z) if status=schedule"
+        required: false
+        default: ""
+        type: string
+      audio_quality:
+        description: "yt-dlp MP3 quality (5=medium/fast, 2=high, 0=best)"
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "5"
+          - "2"
+          - "0"
+      bearer_token:
+        description: "Fresh Spotify Bearer Token (optional; falls back to SPOTIFY_BEARER_TOKEN secret)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  download-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Mask manual bearer token if provided
+        if: ${{ inputs.bearer_token != '' }}
+        run: echo "::add-mask::${{ inputs.bearer_token }}"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install ffmpeg and latest yt-dlp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg python3-pip
+          python3 -m pip install --break-system-packages -U yt-dlp
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Run Cloud Podcast Uploader
+        env:
+          SPOTIFY_BEARER_TOKEN: ${{ inputs.bearer_token != '' && inputs.bearer_token || secrets.SPOTIFY_BEARER_TOKEN }}
+          SPOTIFY_SHOW_URI: ${{ secrets.SPOTIFY_SHOW_URI }}
+          SPOTIFY_STATION_ID: ${{ secrets.SPOTIFY_STATION_ID }}
+          SPOTIFY_WEB_STATION_ID: ${{ secrets.SPOTIFY_WEB_STATION_ID }}
+          SPOTIFY_USER_ID: ${{ secrets.SPOTIFY_USER_ID }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_URLS: ${{ inputs.urls }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_DESCRIPTION: ${{ inputs.description }}
+          INPUT_COVER_URL: ${{ inputs.cover_url }}
+          INPUT_STATUS: ${{ inputs.status }}
+          INPUT_SCHEDULE_DATE: ${{ inputs.schedule_date }}
+          INPUT_AUDIO_QUALITY: ${{ inputs.audio_quality }}
+        run: bun run src/cloud-runner.ts
