@@ -87,10 +87,12 @@ jobs:
         run: bun install
 
       - name: Setup YouTube cookies if configured
-        if: ${{ secrets.YOUTUBE_COOKIES != '' }}
         env:
           YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
-        run: printf "%s" "$YOUTUBE_COOKIES" > /tmp/yt_cookies.txt
+        run: |
+          if [ -n "$YOUTUBE_COOKIES" ]; then
+            printf "%s" "$YOUTUBE_COOKIES" > /tmp/yt_cookies.txt
+          fi
 
       - name: Run Cloud Podcast Uploader
         env:
