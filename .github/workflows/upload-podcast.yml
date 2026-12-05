@@ -4,30 +4,31 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Mode: single (1+ separate episodes), merge (combine URLs with timeline chapters), batch (JSON array)"
+        description: "Mode: single, playlist, merge (combine URLs/playlist range with timeline), batch (JSON)"
         required: true
         default: "single"
         type: choice
         options:
           - single
+          - playlist
           - merge
           - batch
       urls:
-        description: "URL(s) separated by comma/newline, or JSON array for batch mode"
+        description: "URL(s) separated by comma/newline, Playlist URL, or JSON array for batch mode"
         required: true
         type: string
       title:
-        description: "Episode title (optional for batch/multi-url)"
+        description: "Episode title (optional for batch/playlist)"
         required: false
         default: ""
         type: string
       description:
-        description: "Episode description / hashtags (optional)"
+        description: "Extra description / hashtags footer (optional)"
         required: false
         default: ""
         type: string
       cover_url:
-        description: "Direct cover image URL (optional)"
+        description: "Direct cover image URL or 'auto' for YouTube thumbnail (optional)"
         required: false
         default: ""
         type: string
@@ -45,6 +46,21 @@ on:
         required: false
         default: ""
         type: string
+      start_index:
+        description: "Start playlist index (optional, for playlist/merge)"
+        required: false
+        default: ""
+        type: string
+      end_index:
+        description: "End playlist index (optional, for playlist/merge)"
+        required: false
+        default: ""
+        type: string
+      extract_timeline:
+        description: "Extract timeline/chapters from YouTube description"
+        required: false
+        default: true
+        type: boolean
       audio_quality:
         description: "yt-dlp MP3 quality (5=medium/fast, 2=high, 0=best)"
         required: true
@@ -63,7 +79,7 @@ on:
 jobs:
   download-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - name: Mask manual bearer token if provided
         if: ${{ inputs.bearer_token != '' }}
@@ -109,5 +125,8 @@ jobs:
           INPUT_COVER_URL: ${{ inputs.cover_url }}
           INPUT_STATUS: ${{ inputs.status }}
           INPUT_SCHEDULE_DATE: ${{ inputs.schedule_date }}
+          INPUT_START_INDEX: ${{ inputs.start_index }}
+          INPUT_END_INDEX: ${{ inputs.end_index }}
+          INPUT_EXTRACT_TIMELINE: ${{ inputs.extract_timeline }}
           INPUT_AUDIO_QUALITY: ${{ inputs.audio_quality }}
         run: bun run src/cloud-runner.ts

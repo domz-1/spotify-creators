@@ -12,6 +12,13 @@ interface BatchEpisodeInput {
   status?: "draft" | "schedule" | "publish";
 }
 
+interface VideoMeta {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail?: string;
+}
+
 function formatTime(s: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -19,12 +26,15 @@ function formatTime(s: number): string {
   return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${sec.toString().padStart(2, "0")}`;
 }
 
-function downloadAudio(url: string, outPath: string, quality: string): string {
+function getCookiesArg(): string {
   const cookiesPath = process.env.YT_COOKIES_FILE;
-  const cookiesArg =
-    cookiesPath && fs.existsSync(cookiesPath)
-      ? `--cookies "${cookiesPath}" `
-      : "";
+  return cookiesPath && fs.existsSync(cookiesPath)
+    ? `--cookies "${cookiesPath}" `
+    : "";
+}
+
+function downloadAudio(url: string, outPath: string, quality: string): string {
+  const cookiesArg = getCookiesArg();
   execSync(
     `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
     { stdio: "inherit" },
@@ -32,22 +42,83 @@ function downloadAudio(url: string, outPath: string, quality: string): string {
   return outPath;
 }
 
-function getYoutubeOrUrlTitle(url: string): string {
+function getVideoMetadata(url: string): VideoMeta {
   try {
-    const cookiesPath = process.env.YT_COOKIES_FILE;
-    const cookiesArg =
-      cookiesPath && fs.existsSync(cookiesPath)
-        ? `--cookies "${cookiesPath}" `
-        : "";
-    return execSync(
-      `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github --no-warnings --get-title "${url}"`,
-      {
-        encoding: "utf8",
-      },
-    ).trim();
+    const cookiesArg = getCookiesArg();
+    const out = execSync(
+      `yt-dlp ${cookiesArg}--js-runtimes bun --remote-components ejs:github --no-warnings --skip-download --dump-single-json "${url}"`,
+      { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+    );
+    const data = JSON.parse(out);
+    return {
+      id: data.id || "",
+      title: data.title || "حلقة صوتية جديدة",
+      description: data.description || "",
+      thumbnail: data.thumbnail || "",
+    };
   } catch {
-    return "حلقة صوتية جديدة";
+    return {
+      id: "",
+      title: "حلقة صوتية جديدة",
+      description: "",
+    };
   }
+}
+
+function getPlaylistUrls(
+  playlistUrl: string,
+  startIndex?: number,
+  endIndex?: number,
+): Array<{ index: number; url: string; title: string }> {
+  const cookiesArg = getCookiesArg();
+  const rangeArgs =
+    startIndex || endIndex
+      ? `--playlist-items ${startIndex || 1}:${endIndex || ""} `
+      : "";
+  const out = execSync(
+    `yt-dlp ${cookiesArg}--flat-playlist --no-warnings ${rangeArgs}--print "%(playlist_index)s\t%(id)s\t%(title)s" "${playlistUrl}"`,
+    { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+  ).trim();
+  return out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [idxStr, id, ...titleParts] = line.split("\t");
+      return {
+        index: parseInt(idxStr, 10) || 0,
+        url: `https://www.youtube.com/watch?v=${id}`,
+        title: titleParts.join("\t"),
+      };
+    });
+}
+
+function formatYtDescriptionWithTimeline(
+  ytDescription: string,
+  extraFooter = "",
+): string {
+  if (!ytDescription.trim()) {
+    return extraFooter ? `<p>${extraFooter}</p>` : "";
+  }
+  const lines = ytDescription.split("\n");
+  const cleanedLines: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    // Skip external podcast platform promo links
+    if (
+      trimmed.includes("soundcloud.com") ||
+      trimmed.includes("podcasts.apple.com") ||
+      trimmed.includes("podbean.com") ||
+      trimmed.includes("t.me/") ||
+      trimmed.startsWith("🎧 للاستماع") ||
+      trimmed.startsWith("(#Podbean)")
+    ) {
+      continue;
+    }
+    cleanedLines.push(line);
+  }
+  const bodyHtml = `<p>${cleanedLines.join("<br/>").replace(/(<br\/>){3,}/g, "<br/><br/>")}</p>`;
+  const footerHtml = extraFooter ? `<p>${extraFooter}</p>` : "";
+  return `${bodyHtml}${footerHtml}`;
 }
 
 function getDurationSeconds(filePath: string): number {
@@ -214,6 +285,14 @@ async function run() {
     "draft" | "schedule" | "publish";
   const defaultSchedule = (process.env.INPUT_SCHEDULE_DATE || "").trim();
   const quality = (process.env.INPUT_AUDIO_QUALITY || "5").trim();
+  const extractTimeline =
+    (process.env.INPUT_EXTRACT_TIMELINE || "true").trim() === "true";
+  const startIndex = process.env.INPUT_START_INDEX
+    ? parseInt(process.env.INPUT_START_INDEX, 10)
+    : undefined;
+  const endIndex = process.env.INPUT_END_INDEX
+    ? parseInt(process.env.INPUT_END_INDEX, 10)
+    : undefined;
 
   if (!rawUrls) {
     throw new Error("INPUT_URLS is required");
@@ -230,9 +309,17 @@ async function run() {
       const it = items[i];
       console.log(`\n=== [${i + 1}/${items.length}] ${it.url} ===`);
       const audioPath = path.join(workDir, `batch_${i}.mp3`);
+      const meta =
+        !it.title || (!it.description && extractTimeline)
+          ? getVideoMetadata(it.url)
+          : null;
       downloadAudio(it.url, audioPath, quality);
-      const title = it.title || getYoutubeOrUrlTitle(it.url);
-      const desc = it.description || defaultDesc || title;
+      const title = it.title || meta?.title || "حلقة صوتية جديدة";
+      const desc =
+        it.description ||
+        (extractTimeline && meta?.description
+          ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
+          : defaultDesc || title);
       const cover = await downloadCoverIfUrl(
         it.coverUrl || defaultCoverUrl,
         workDir,
@@ -247,11 +334,57 @@ async function run() {
         scheduleDate: it.scheduleDate || defaultSchedule,
       });
     }
+  } else if (mode === "playlist") {
+    console.log(
+      `Running PLAYLIST mode for ${rawUrls} (range: ${startIndex || 1}..${endIndex || "end"})...`,
+    );
+    const entries = getPlaylistUrls(rawUrls, startIndex, endIndex);
+    console.log(`Found ${entries.length} playlist items to process.`);
+    const sharedCover =
+      defaultCoverUrl && defaultCoverUrl !== "auto"
+        ? await downloadCoverIfUrl(defaultCoverUrl, workDir)
+        : null;
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      console.log(
+        `\n=== [${i + 1}/${entries.length}] #${entry.index}: ${entry.title} ===`,
+      );
+      const meta = getVideoMetadata(entry.url);
+      const audioPath = path.join(workDir, `pl_${entry.index}.mp3`);
+      downloadAudio(entry.url, audioPath, quality);
+
+      const title = meta.title || entry.title;
+      const desc = extractTimeline
+        ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
+        : defaultDesc || title;
+
+      let cover = sharedCover;
+      if (!cover && defaultCoverUrl === "auto" && meta.thumbnail) {
+        cover = await downloadCoverIfUrl(meta.thumbnail, workDir);
+      }
+
+      await uploadEpisode(client, {
+        audioPath,
+        title,
+        description: desc,
+        coverPath: cover?.path,
+        coverMime: cover?.mime,
+        status: defaultStatus,
+        scheduleDate: defaultSchedule,
+      });
+      // Clean up mp3 to save disk space on long playlists
+      if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+    }
   } else if (mode === "merge") {
-    const urls = rawUrls
-      .split(/[\n,]+/)
-      .map((u) => u.trim())
-      .filter(Boolean);
+    // Supports either comma/newline URLs OR a playlist URL with start/end
+    const urls = rawUrls.includes("list=")
+      ? getPlaylistUrls(rawUrls, startIndex, endIndex).map((e) => e.url)
+      : rawUrls
+          .split(/[\n,]+/)
+          .map((u) => u.trim())
+          .filter(Boolean);
+
     console.log(`Running MERGE mode for ${urls.length} URLs...`);
     const concatLines: string[] = [];
     const chapters: string[] = [];
@@ -260,10 +393,10 @@ async function run() {
     for (let i = 0; i < urls.length; i++) {
       const url = urls[i];
       const audioPath = path.join(workDir, `part_${i}.mp3`);
-      const itemTitle = getYoutubeOrUrlTitle(url);
+      const meta = getVideoMetadata(url);
       downloadAudio(url, audioPath, quality);
       const dur = getDurationSeconds(audioPath);
-      chapters.push(`${formatTime(offset)} ${itemTitle}`);
+      chapters.push(`${formatTime(offset)} ${meta.title}`);
       offset += dur;
       concatLines.push(`file '${audioPath.replace(/'/g, "'\\''")}'`);
     }
@@ -290,22 +423,32 @@ async function run() {
       scheduleDate: defaultSchedule,
     });
   } else {
-    // single mode (or multiple URLs as separate drafts with auto titles)
+    // single mode
     const urls = rawUrls
       .split(/[\n,]+/)
       .map((u) => u.trim())
       .filter(Boolean);
     console.log(`Running SINGLE mode for ${urls.length} URL(s)...`);
-    const cover = await downloadCoverIfUrl(defaultCoverUrl, workDir);
+    const sharedCover =
+      defaultCoverUrl && defaultCoverUrl !== "auto"
+        ? await downloadCoverIfUrl(defaultCoverUrl, workDir)
+        : null;
+
     for (let i = 0; i < urls.length; i++) {
       const url = urls[i];
+      const meta = getVideoMetadata(url);
       const audioPath = path.join(workDir, `single_${i}.mp3`);
       downloadAudio(url, audioPath, quality);
       const title =
-        urls.length === 1 && defaultTitle
-          ? defaultTitle
-          : getYoutubeOrUrlTitle(url);
-      const desc = defaultDesc || title;
+        urls.length === 1 && defaultTitle ? defaultTitle : meta.title;
+      const desc =
+        extractTimeline && meta.description
+          ? formatYtDescriptionWithTimeline(meta.description, defaultDesc)
+          : defaultDesc || title;
+      let cover = sharedCover;
+      if (!cover && defaultCoverUrl === "auto" && meta.thumbnail) {
+        cover = await downloadCoverIfUrl(meta.thumbnail, workDir);
+      }
       await uploadEpisode(client, {
         audioPath,
         title,
