@@ -20,8 +20,13 @@ function formatTime(s: number): string {
 }
 
 function downloadAudio(url: string, outPath: string, quality: string): string {
+  const cookiesPath = process.env.YT_COOKIES_FILE;
+  const cookiesArg =
+    cookiesPath && fs.existsSync(cookiesPath)
+      ? `--cookies "${cookiesPath}" `
+      : "";
   execSync(
-    `yt-dlp -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
+    `yt-dlp ${cookiesArg}--js-runtimes bun -f "ba/b" --extract-audio --audio-format mp3 --audio-quality ${quality} -o "${outPath}" "${url}"`,
     { stdio: "inherit" },
   );
   return outPath;
@@ -29,9 +34,17 @@ function downloadAudio(url: string, outPath: string, quality: string): string {
 
 function getYoutubeOrUrlTitle(url: string): string {
   try {
-    return execSync(`yt-dlp --no-warnings --get-title "${url}"`, {
-      encoding: "utf8",
-    }).trim();
+    const cookiesPath = process.env.YT_COOKIES_FILE;
+    const cookiesArg =
+      cookiesPath && fs.existsSync(cookiesPath)
+        ? `--cookies "${cookiesPath}" `
+        : "";
+    return execSync(
+      `yt-dlp ${cookiesArg}--js-runtimes bun --no-warnings --get-title "${url}"`,
+      {
+        encoding: "utf8",
+      },
+    ).trim();
   } catch {
     return "حلقة صوتية جديدة";
   }

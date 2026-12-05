@@ -86,8 +86,15 @@ jobs:
       - name: Install dependencies
         run: bun install
 
+      - name: Setup YouTube cookies if configured
+        if: ${{ secrets.YOUTUBE_COOKIES != '' }}
+        env:
+          YOUTUBE_COOKIES: ${{ secrets.YOUTUBE_COOKIES }}
+        run: printf "%s" "$YOUTUBE_COOKIES" > /tmp/yt_cookies.txt
+
       - name: Run Cloud Podcast Uploader
         env:
+          YT_COOKIES_FILE: /tmp/yt_cookies.txt
           SPOTIFY_BEARER_TOKEN: ${{ inputs.bearer_token != '' && inputs.bearer_token || secrets.SPOTIFY_BEARER_TOKEN }}
           SPOTIFY_SHOW_URI: ${{ secrets.SPOTIFY_SHOW_URI }}
           SPOTIFY_STATION_ID: ${{ secrets.SPOTIFY_STATION_ID }}
