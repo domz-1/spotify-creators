@@ -1,0 +1,100 @@
+name: Rawi Auto-Uploader (Every 30m)
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  prepare-and-refresh:
+    runs-on: ubuntu-latest
+    outputs:
+      token: ${{ steps.refresh.outputs.token }}
+      batch0: ${{ steps.pick.outputs.batch0 }}
+      batch1: ${{ steps.pick.outputs.batch1 }}
+      batch2: ${{ steps.pick.outputs.batch2 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install
+      - name: Refresh Spotify Access Token
+        id: refresh
+        env:
+          REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+          FALLBACK_TOKEN: ${{ secrets.SPOTIFY_BEARER_TOKEN }}
+        run: |
+          TOKEN="$FALLBACK_TOKEN"
+          if [ -n "$REFRESH_TOKEN" ]; then
+            RESP=$(curl -s -X POST "https://accounts.spotify.com/api/token" \
+              -H "Content-Type: application/x-www-form-urlencoded" \
+              -d "grant_type=refresh_token&refresh_token=${REFRESH_TOKEN}&client_id=05a1371ee5194c27860b3ff3ff3979d2")
+            NEW_AT=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))")
+            if [ -n "$NEW_AT" ]; then
+              TOKEN="$NEW_AT"
+              echo "::add-mask::$TOKEN"
+            fi
+          fi
+          echo "token=$TOKEN" >> $GITHUB_OUTPUT
+      - name: Pick next 3 pending multi-part episodes
+        id: pick
+        env:
+          SPOTIFY_BEARER_TOKEN: ${{ steps.refresh.outputs.token }}
+          SPOTIFY_SHOW_URI: ${{ secrets.SPOTIFY_SHOW_URI }}
+          SPOTIFY_STATION_ID: ${{ secrets.SPOTIFY_STATION_ID }}
+          SPOTIFY_WEB_STATION_ID: ${{ secrets.SPOTIFY_WEB_STATION_ID }}
+          SPOTIFY_USER_ID: ${{ secrets.SPOTIFY_USER_ID }}
+        run: |
+          bun -e '
+          import { SpotifyCreatorsClient } from "./src";
+          import fs from "fs";
+          const c = new SpotifyCreatorsClient();
+          const existing = new Set<string>();
+          for (let p = 1; p <= 40; p++) {
+            const r = await c.listEpisodes(p, 50);
+            for (const it of r.items) existing.add(it.title);
+            if (p >= r.totalPages) break;
+          }
+          const all = JSON.parse(fs.readFileSync("data/rawi_multi_episodes.json", "utf8"));
+          const pending = all.filter((e: any) => !existing.has(e.title)).slice(0, 3);
+          for (let i = 0; i < 3; i++) {
+            const val = pending[i] ? JSON.stringify(pending[i]) : "";
+            fs.appendFileSync(process.env.GITHUB_OUTPUT!, `batch${i}=${val}\n`);
+          }
+          console.log(`Picked ${pending.length} pending episodes.`);
+          '
+
+  upload-slot:
+    needs: prepare-and-refresh
+    if: needs.prepare-and-refresh.outputs[format('batch{0}', strategy.job-index)] != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install ffmpeg and yt-dlp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+      - name: Install dependencies
+        run: bun install
+      - name: Run Cloud Podcast Uploader (Merge)
+        env:
+          SPOTIFY_BEARER_TOKEN: ${{ needs.prepare-and-refresh.outputs.token }}
+          SPOTIFY_SHOW_URI: ${{ secrets.SPOTIFY_SHOW_URI }}
+          SPOTIFY_STATION_ID: ${{ secrets.SPOTIFY_STATION_ID }}
+          SPOTIFY_WEB_STATION_ID: ${{ secrets.SPOTIFY_WEB_STATION_ID }}
+          SPOTIFY_USER_ID: ${{ secrets.SPOTIFY_USER_ID }}
+          SLOT_JSON: ${{ needs.prepare-and-refresh.outputs[format('batch{0}', matrix.slot)] }}
+          INPUT_MODE: merge
+          INPUT_COVER_URL: https://files.nuqayah.com/rawy/app.png
+          INPUT_STATUS: draft
+          INPUT_EXTRACT_TIMELINE: "false"
+        run: |
+          export INPUT_URLS=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(",".join(d["urls"]))')
+          export INPUT_TITLE=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(d["title"])')
+          export INPUT_DESCRIPTION=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(d["description"])')
+          bun run src/cloud-runner.ts

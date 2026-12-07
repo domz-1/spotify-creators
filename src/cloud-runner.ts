@@ -324,7 +324,36 @@ async function uploadEpisode(
   return episodeId;
 }
 
+async function refreshSpotifyTokenIfNeeded() {
+  const refreshToken = (process.env.SPOTIFY_REFRESH_TOKEN || "").trim();
+  if (!refreshToken) return;
+  try {
+    const res = await fetch("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: "05a1371ee5194c27860b3ff3ff3979d2",
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+      };
+      if (data.access_token) {
+        process.env.SPOTIFY_BEARER_TOKEN = data.access_token;
+        console.log("✅ Auto-refreshed SPOTIFY_BEARER_TOKEN via refresh_token");
+      }
+    }
+  } catch (e: any) {
+    console.warn("⚠️ Token auto-refresh skipped:", e?.message || e);
+  }
+}
+
 async function run() {
+  await refreshSpotifyTokenIfNeeded();
   const mode = (process.env.INPUT_MODE || "single").trim();
   const rawUrls = (process.env.INPUT_URLS || "").trim();
   const defaultTitle = (process.env.INPUT_TITLE || "").trim();
