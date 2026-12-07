@@ -32,7 +32,6 @@ jobs:
             NEW_AT=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))")
             if [ -n "$NEW_AT" ]; then
               TOKEN="$NEW_AT"
-              echo "::add-mask::$TOKEN"
             fi
           fi
           echo "token=$TOKEN" >> $GITHUB_OUTPUT
