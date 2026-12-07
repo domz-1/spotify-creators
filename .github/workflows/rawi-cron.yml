@@ -66,7 +66,6 @@ jobs:
 
   upload-slot:
     needs: prepare-and-refresh
-    if: needs.prepare-and-refresh.outputs[format('batch{0}', strategy.job-index)] != ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -94,6 +93,10 @@ jobs:
           INPUT_STATUS: draft
           INPUT_EXTRACT_TIMELINE: "false"
         run: |
+          if [ -z "$SLOT_JSON" ]; then
+            echo "No pending episode for this slot, skipping."
+            exit 0
+          fi
           export INPUT_URLS=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(",".join(d["urls"]))')
           export INPUT_TITLE=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(d["title"])')
           export INPUT_DESCRIPTION=$(python3 -c 'import os,json; d=json.loads(os.environ["SLOT_JSON"]); print(d["description"])')
