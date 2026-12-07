@@ -81,7 +81,7 @@ jobs:
         run: bun install
       - name: Run Cloud Podcast Uploader (Merge)
         env:
-          SPOTIFY_BEARER_TOKEN: ${{ needs.prepare-and-refresh.outputs.token }}
+          SPOTIFY_BEARER_TOKEN: ${{ needs.prepare-and-refresh.outputs.token || secrets.SPOTIFY_BEARER_TOKEN }}
           SPOTIFY_SHOW_URI: ${{ secrets.SPOTIFY_SHOW_URI }}
           SPOTIFY_STATION_ID: ${{ secrets.SPOTIFY_STATION_ID }}
           SPOTIFY_WEB_STATION_ID: ${{ secrets.SPOTIFY_WEB_STATION_ID }}
