@@ -506,12 +506,22 @@ async function run() {
     for (let i = 0; i < urls.length; i++) {
       const url = urls[i];
       const audioPath = path.join(workDir, `part_${i}.mp3`);
-      const meta = getVideoMetadata(url);
-      downloadAudio(url, audioPath, quality);
-      const dur = getDurationSeconds(audioPath);
-      chapters.push(`${formatTime(offset)} ${meta.title}`);
-      offset += dur;
-      concatLines.push(`file '${audioPath.replace(/'/g, "'\\''")}'`);
+      try {
+        const meta = getVideoMetadata(url);
+        downloadAudio(url, audioPath, quality);
+        const dur = getDurationSeconds(audioPath);
+        chapters.push(`${formatTime(offset)} ${meta.title}`);
+        offset += dur;
+        concatLines.push(`file '${audioPath.replace(/'/g, "'\\''")}'`);
+      } catch (err: any) {
+        console.warn(
+          `⚠️ Skipping part ${i + 1}/${urls.length} (${url}): ${err?.message || err}`,
+        );
+      }
+    }
+
+    if (concatLines.length === 0) {
+      throw new Error("No audio parts downloaded for merge");
     }
 
     const listPath = path.join(workDir, "concat.txt");
