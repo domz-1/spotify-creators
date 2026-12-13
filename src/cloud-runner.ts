@@ -533,13 +533,21 @@ async function run() {
     );
 
     const timelineHtml = `<p>${chapters.join("<br/>")}</p>`;
-    const extraDesc = defaultDesc ? `<p>${defaultDesc}</p>` : "";
+    const extraDesc = defaultDesc
+      ? `<p>${defaultDesc.replace(/\n/g, "<br/>")}</p>`
+      : "";
+    const hasExistingTimeline =
+      defaultDesc.includes("00:00:00") ||
+      defaultDesc.includes("قائمة الانتقال السريع");
+    const finalDesc = hasExistingTimeline
+      ? extraDesc
+      : `${timelineHtml}${extraDesc}`;
     const cover = await downloadCoverIfUrl(defaultCoverUrl, workDir);
 
     await uploadEpisode(client, {
       audioPath: mergedPath,
       title: defaultTitle || "حلقة مجمعة",
-      description: `${timelineHtml}${extraDesc}`,
+      description: finalDesc,
       coverPath: cover?.path,
       coverMime: cover?.mime,
       status: defaultStatus,
